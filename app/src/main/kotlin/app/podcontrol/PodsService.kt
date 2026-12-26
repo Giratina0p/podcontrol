@@ -16,7 +16,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.IBinder
 import android.os.SystemClock
 import android.service.quicksettings.TileService
@@ -29,6 +31,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 fun Context.hasBluetooth() =
     checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -79,12 +83,15 @@ class PodsService : Service() {
         }, RECEIVER_EXPORTED)
         audio.addOnModeChangedListener(mainExecutor, modeListener)
         Pods.setInCall(audio.mode != AudioManager.MODE_NORMAL)
+        audio.registerAudioPlaybackCallback(playback, null)
+        playback.onPlaybackConfigChanged(audio.activePlaybackConfigurations)
         Pods.onStem = ::perform
         Pods.onWorn = { worn -> scope.launch { wornChanged(worn) } }
         scope.launch {
-            // After a reconnect the old bud count means nothing.
-            Pods.state.map { it.link to it.earPause }.distinctUntilChanged().collect { (link, on) ->
-                if (link != Link.READY || !on) earPause.reset()
+            Pods.state.map { it.link }.distinctUntilChanged().collect { link ->
+                val now = SystemClock.elapsedRealtime()
+                if (link == Link.READY) earPause.linked(now) else earPause.lost(now)
+                log("link ${link.name.lowercase()}")
             }
         }
         scope.launch {
@@ -121,6 +128,7 @@ class PodsService : Service() {
         Pods.stop()
         spatial.release()
         audio.removeOnModeChangedListener(modeListener)
+        audio.unregisterAudioPlaybackCallback(playback)
         unregisterReceiver(gone)
         TileService.requestListeningState(this, ComponentName(this, NoiseTileService::class.java))
         super.onDestroy()
@@ -138,16 +146,33 @@ class PodsService : Service() {
         }
     }
 
-    private fun wornChanged(worn: Int) {
-        if (!Pods.state.value.earPause) return
-        // Always track the count, but leave calls alone.
-        val playing = audio.isMusicActive && audio.mode == AudioManager.MODE_NORMAL
-        when (earPause.onWorn(worn, playing, SystemClock.elapsedRealtime())) {
-            EarPause.Do.PAUSE -> key(KeyEvent.KEYCODE_MEDIA_PAUSE)
-            EarPause.Do.PLAY -> if (audio.mode == AudioManager.MODE_NORMAL) key(KeyEvent.KEYCODE_MEDIA_PLAY)
-            null -> Unit
+    private var mediaActive = false
+    private var mediaStoppedAt = Long.MIN_VALUE / 2
+    private val playback = object : AudioManager.AudioPlaybackCallback() {
+        override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+            val active = configs.any { it.audioAttributes.usage in MEDIA }
+            if (mediaActive && !active) mediaStoppedAt = SystemClock.elapsedRealtime()
+            mediaActive = active
         }
     }
+
+    private fun wornChanged(worn: Int) {
+        val now = SystemClock.elapsedRealtime()
+        val calling = audio.mode != AudioManager.MODE_NORMAL
+        // The AirPods or the player may stop the music just before we hear about the bud.
+        val playing = !calling && (audio.isMusicActive || now - mediaStoppedAt < JUST_STOPPED)
+        val act = earPause.onWorn(worn, playing, now)
+        val on = Pods.state.value.earPause
+        if (on && !calling) when (act) {
+            EarPause.Do.PAUSE -> key(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            EarPause.Do.PLAY -> key(KeyEvent.KEYCODE_MEDIA_PLAY)
+            null -> Unit
+        }
+        log("$worn in ear, " + (if (playing) "music on" else "music off") + (if (calling) ", call mode ${audio.mode}" else "") +
+            " → " + if (!on) "turned off" else act?.name?.lowercase() ?: "nothing")
+    }
+
+    private fun log(line: String) = Pods.logEar("${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)}  $line")
 
     private fun key(code: Int) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
@@ -176,6 +201,9 @@ class PodsService : Service() {
     companion object {
         private const val CHANNEL = "status"
         private const val ID = 1
+        /** Short, so that pausing by hand and then taking a bud out does not count. */
+        private const val JUST_STOPPED = 1_000L
+        private val MEDIA = setOf(AudioAttributes.USAGE_MEDIA, AudioAttributes.USAGE_GAME, AudioAttributes.USAGE_UNKNOWN)
 
         fun start(c: Context, d: BluetoothDevice) {
             try {

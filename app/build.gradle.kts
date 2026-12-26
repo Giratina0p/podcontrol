@@ -19,8 +19,8 @@ android {
         minSdk = 36
         // 36 on purpose: targeting 37 blocks volume changes from a service started in the background.
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
     signingConfigs {
         // Personal sideload key. Keep it: updates must be signed with the same one.

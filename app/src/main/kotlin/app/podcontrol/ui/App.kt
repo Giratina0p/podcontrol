@@ -201,6 +201,9 @@ private fun HomeTab(s: PodsState) {
         Toggle("Pause when a bud comes out", s.earPause) { Pods.setEarPause(it) }
         s.worn?.let { Text(listOf("Not in ear", "One bud in ear", "Both buds in ear")[it], color = Muted) }
         Note("Put it back within 10 minutes: music resumes.")
+        var open by remember { mutableStateOf(false) }
+        TextButton({ open = !open }) { Text(if (open) "Hide events" else "Show events") }
+        if (open) Note(s.earLog.joinToString("\n").ifEmpty { "Nothing yet. Take a bud out." })
     }
 }
 

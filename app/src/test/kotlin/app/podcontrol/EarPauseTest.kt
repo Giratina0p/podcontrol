@@ -43,7 +43,33 @@ class EarPauseTest {
     @Test fun noResumeAfterLongBreakOrReset() {
         e.onWorn(2, true, 0); e.onWorn(1, true, 1)
         assertNull(e.onWorn(2, false, 2 + EarPause.RESUME_WITHIN))
-        e.onWorn(1, true, 3); e.reset()
-        assertNull(e.onWorn(2, false, 4))
+        e.linked(0); e.onWorn(2, true, 0); e.onWorn(1, true, 1)
+        e.lost(2); e.linked(3 + EarPause.SHORT_DROP)
+        assertNull(e.onWorn(2, false, 40_000))
+    }
+
+    @Test fun firstRemovalCountsWhenAirPodsWereSilent() {
+        e.linked(0)
+        assertEquals(Do.PAUSE, e.onWorn(1, true, 60_000))
+        assertEquals(Do.PLAY, e.onWorn(2, false, 61_000))
+    }
+
+    @Test fun connectingWithOneBudDoesNotPause() {
+        e.linked(0)
+        assertNull(e.onWorn(1, true, 500))
+    }
+
+    @Test fun shortDropKeepsResume() {
+        e.linked(0); e.onWorn(2, true, 0); e.onWorn(1, true, 1)
+        e.lost(2_000); e.lost(3_000); e.linked(5_000)
+        assertNull(e.onWorn(1, false, 5_100))
+        assertEquals(Do.PLAY, e.onWorn(2, false, 6_000))
+    }
+
+    @Test fun bothOutQuicklyStillWaitsForBoth() {
+        e.onWorn(2, true, 0); e.onWorn(1, true, 1_000)
+        assertEquals(Do.PAUSE, e.onWorn(0, true, 1_500)) // pause not in effect yet
+        assertNull(e.onWorn(1, false, 5_000))
+        assertEquals(Do.PLAY, e.onWorn(2, false, 6_000))
     }
 }

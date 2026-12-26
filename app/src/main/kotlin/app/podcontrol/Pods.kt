@@ -47,6 +47,8 @@ data class PodsState(
     val earPause: Boolean = true,
     /** Buds in an ear, null when unknown. */
     val worn: Int? = null,
+    /** Newest first. Shown in the app to find out why a pause did not happen. */
+    val earLog: List<String> = emptyList(),
 ) {
     val noise get() = Noise.of(controls[Ctl.NOISE]?.first)
 }
@@ -327,6 +329,11 @@ object Pods {
         prefs.earPause = on
         _state.update { it.copy(earPause = on) }
         if (on) scope.launch { send(Ctl.EAR_DETECTION, 1) }
+    }
+
+    fun logEar(line: String) {
+        Log.i(TAG, "ear: $line")
+        _state.update { it.copy(earLog = (listOf(line) + it.earLog).take(12)) }
     }
 
     fun setInCall(v: Boolean) {
