@@ -49,7 +49,7 @@ Control AirPods Pro 2 from an Android phone. Battery insights, noise control, cu
 ## Install
 
 1. Pair the AirPods in the phone's Bluetooth settings. Open the case and hold the back button until the light blinks white.
-2. Download [PodControl-1.1.apk](PodControl-1.1.apk) on the phone, open it, and allow installing from unknown sources. Or [build it yourself](#build).
+2. Download [PodControl-1.2.apk](PodControl-1.2.apk) on the phone, open it, and allow installing from unknown sources. Or [build it yourself](#build). If you have version 1.1 or older, uninstall it first: the signing key changed.
 3. Open PodControl and allow Bluetooth and notifications.
 4. Set **Settings → Apps → PodControl → Battery → Unrestricted**. Otherwise the phone may stop the app, and custom button actions and in-ear pause stop with it.
 
@@ -94,7 +94,7 @@ You need JDK 21 and the Android SDK with API level 37.
 
 The APK is written to `app/build/outputs/apk/debug/`.
 
-Release builds are signed only if `sideload.jks` is in the project root. That key is not in the repository, so without it the release APK is unsigned.
+Release builds are signed only if `sideload.jks` and `keystore.properties` are in the project root. They are not in the repository, so without them the release APK is unsigned.
 
 | File | What it does |
 | --- | --- |

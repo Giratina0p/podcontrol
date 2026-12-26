@@ -1,6 +1,14 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Neither file is in git. Without them, release builds are unsigned.
+val keyFile = rootProject.file("sideload.jks")
+val keyProps = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -11,16 +19,16 @@ android {
         minSdk = 36
         // 36 on purpose: targeting 37 blocks volume changes from a service started in the background.
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
     signingConfigs {
         // Personal sideload key. Keep it: updates must be signed with the same one.
         create("sideload") {
-            storeFile = rootProject.file("sideload.jks")
-            storePassword = "podcontrol"
+            storeFile = keyFile
+            storePassword = keyProps.getProperty("password")
             keyAlias = "podcontrol"
-            keyPassword = "podcontrol"
+            keyPassword = keyProps.getProperty("password")
         }
     }
     buildTypes {
@@ -28,7 +36,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            if (rootProject.file("sideload.jks").exists()) {
+            if (keyFile.exists() && keyProps.containsKey("password")) {
                 signingConfig = signingConfigs.getByName("sideload")
             }
         }
