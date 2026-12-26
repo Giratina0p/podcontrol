@@ -11,7 +11,7 @@ Control AirPods Pro 2 from an Android phone. Battery insights, noise control, cu
 
 *Screenshots show demo data.*
 
-> **Status:** early version. The automated tests pass, but it has not been confirmed on real hardware yet. Please open an issue with your phone, Android version and what happened.
+> **Status:** early version. It connects and controls noise modes on real AirPods Pro; other features are still being confirmed. Please open an issue with your phone, Android version and what happened.
 
 ## Features
 
@@ -49,7 +49,7 @@ Control AirPods Pro 2 from an Android phone. Battery insights, noise control, cu
 ## Install
 
 1. Pair the AirPods in the phone's Bluetooth settings. Open the case and hold the back button until the light blinks white.
-2. Download [PodControl-1.3.apk](PodControl-1.3.apk) on the phone, open it, and allow installing from unknown sources. Or [build it yourself](#build). If you have version 1.1 or older, uninstall it first: the signing key changed.
+2. Download [PodControl-1.4.apk](PodControl-1.4.apk) on the phone, open it, and allow installing from unknown sources. Or [build it yourself](#build). If you have version 1.1 or older, uninstall it first: the signing key changed.
 3. Open PodControl and allow Bluetooth and notifications.
 4. Set **Settings → Apps → PodControl → Battery → Unrestricted**. Otherwise the phone may stop the app, and custom button actions and in-ear pause stop with it.
 
@@ -68,6 +68,7 @@ Control AirPods Pro 2 from an Android phone. Battery insights, noise control, cu
 | "No control link" | Check for Android 17. Put the AirPods in the case, wait 10 seconds, take them out. |
 | It connects, then drops | Turn off Bluetooth on nearby Apple devices. They can take the AirPods over. |
 | Custom buttons stop working | Set battery use to Unrestricted (install step 4). |
+| Battery shows "No data" while connected | Update to 1.4 or later. Then wait 30 seconds. |
 | Music does not pause or resume | Open the AirPods tab, tap **Show events**, take a bud out and put it back. Include those lines in an issue. |
 | Insights say "Not enough data" | Listen for about 15 minutes. |
 | Spatial effect says "Waiting" | Restart playback in your music app. |

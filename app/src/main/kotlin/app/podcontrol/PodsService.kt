@@ -31,8 +31,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 fun Context.hasBluetooth() =
     checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -172,7 +170,7 @@ class PodsService : Service() {
             " → " + if (!on) "turned off" else act?.name?.lowercase() ?: "nothing")
     }
 
-    private fun log(line: String) = Pods.logEar("${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)}  $line")
+    private fun log(line: String) = Pods.logEar(line)
 
     private fun key(code: Int) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))

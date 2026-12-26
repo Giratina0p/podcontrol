@@ -27,8 +27,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 
 private const val TAG = "PodControl"
+
+/** The parts of a Bluetooth socket we use, so tests can stand in for the AirPods. */
+internal interface Channel {
+    fun connect()
+    val input: InputStream
+    val output: OutputStream
+    fun close()
+}
 
 enum class Link { OFF, CONNECTING, READY, FAILED }
 
@@ -66,8 +78,21 @@ object Pods {
     private lateinit var history: History
 
     private var job: Job? = null
-    @Volatile private var socket: BluetoothSocket? = null
+    @Volatile private var socket: Channel? = null
+    internal var open: (BluetoothDevice) -> Channel = { d ->
+        val s = openSocket(d)
+        object : Channel {
+            override fun connect() = s.connect()
+            override val input get() = s.inputStream
+            override val output get() = s.outputStream
+            override fun close() = s.close()
+        }
+    }
     @Volatile private var answered = false
+    /** A battery report came in this session. */
+    @Volatile private var reporting = false
+    /** Reopening forever would cost battery and break up noise control, so only a few times. */
+    private var reopensLeft = 0
     /** During calls the AirPods must handle presses, or answering and hanging up would break. */
     @Volatile private var inCall = false
     var onStem: (StemAction) -> Unit = {}
@@ -109,7 +134,9 @@ object Pods {
         BluetoothDevice::class.java.getMethod("isConnected").invoke(d) as Boolean
     }.getOrElse { Log.w(TAG, "isConnected failed", it); false }
 
-    private fun exempt() = HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/")
+    private fun exempt() {
+        runCatching { HiddenApiBypass.addHiddenApiExemptions("Landroid/bluetooth/") }.onFailure { Log.w(TAG, "no exemption", it) }
+    }
 
     // --- connection ---
 
@@ -117,6 +144,7 @@ object Pods {
     fun start(device: BluetoothDevice, onGone: () -> Unit) {
         if (job?.isActive == true) return
         job = scope.launch {
+            reopensLeft = 2
             _state.update { it.copy(link = Link.CONNECTING, name = device.name, error = null) }
             var fails = 0
             while (isActive) {
@@ -163,7 +191,8 @@ object Pods {
 
     private suspend fun session(device: BluetoothDevice) = kotlinx.coroutines.coroutineScope {
         answered = false
-        val s = openSocket(device)
+        reporting = false
+        val s = open(device)
         socket = s
         val watchdog = launch {
             // connect() and an unanswered handshake can both hang for good; closing the socket frees them.
@@ -187,9 +216,9 @@ object Pods {
             val framer = Framer()
             val buf = ByteArray(2048)
             while (isActive) {
-                val n = s.inputStream.read(buf)
+                val n = s.input.read(buf)
                 if (n < 0) throw IOException("closed by AirPods")
-                if (!answered) { answered = true; launch { onReady() } }
+                if (!answered) { answered = true; launch { onReady() }; launch { askForReports(s) } }
                 framer.feed(buf.copyOf(n)).forEach(::handle)
             }
         } finally {
@@ -224,8 +253,26 @@ object Pods {
         throw IOException("Bluetooth socket blocked by this Android build", last)
     }
 
+    /**
+     * The AirPods can ignore a report request that comes before their first answer. Noise control
+     * then works, but battery and in-ear reports never come. So ask again now, and until they do.
+     */
+    private suspend fun askForReports(s: Channel) {
+        for (pause in longArrayOf(0, 1_000, 2_000, 4_000)) {
+            delay(pause)
+            if (pause > 0 && reporting) return
+            runCatching { write(Aap.requestNotifications()) }
+        }
+        delay(4_000)
+        if (reporting) return
+        if (reopensLeft-- > 0) {
+            logEar("no battery or in-ear reports, reopening link")
+            runCatching { s.close() }
+        } else logEar("AirPods send no reports")
+    }
+
     private suspend fun write(p: ByteArray) = writeLock.withLock {
-        val out = socket?.outputStream ?: throw IOException("not connected")
+        val out = socket?.output ?: throw IOException("not connected")
         out.write(p); out.flush()
     }
 
@@ -240,6 +287,7 @@ object Pods {
     private fun handle(packet: ByteArray) {
         when (val e = Aap.parse(packet)) {
             is Aap.Event.Battery -> {
+                if (!reporting) { reporting = true; logEar("battery reports on") }
                 _state.update { s ->
                     s.copy(battery = s.battery + e.cells.mapValues { (part, c) ->
                         // Parts out of reach report 0: keep the last real level.
@@ -333,7 +381,8 @@ object Pods {
 
     fun logEar(line: String) {
         Log.i(TAG, "ear: $line")
-        _state.update { it.copy(earLog = (listOf(line) + it.earLog).take(12)) }
+        val timed = "${LocalTime.now().truncatedTo(ChronoUnit.SECONDS)}  $line"
+        _state.update { it.copy(earLog = (listOf(timed) + it.earLog).take(12)) }
     }
 
     fun setInCall(v: Boolean) {
